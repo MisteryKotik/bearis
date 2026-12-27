@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Забытый сон</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+  html,body{width:100%;height:100%;overflow:hidden;background:#04060c;font-family:-apple-system,BlinkMacSystemFont,'Roboto',sans-serif;touch-action:none}
+  canvas{display:block;width:100%;height:100%}
+
+  #hud{position:fixed;inset:0;pointer-events:none;z-index:10}
+  #shards{position:absolute;top:12px;left:14px;color:#e8eefc;font-weight:800;font-size:14px;background:rgba(8,12,22,.75);padding:8px 12px;border:1px solid rgba(140,170,255,.35);border-radius:10px;backdrop-filter:blur(6px)}
+  #shards b{color:#9fc4ff}
+  #quest{position:absolute;top:12px;right:14px;color:#cbd6ef;font-size:12px;font-weight:700;background:rgba(8,12,22,.75);padding:8px 12px;border:1px solid rgba(140,170,255,.25);border-radius:10px;max-width:46vw;text-align:right;backdrop-filter:blur(6px)}
+
+  #subs{position:absolute;left:50%;bottom:140px;transform:translateX(-50%);width:min(86vw,680px);background:rgba(4,8,18,.92);border:1px solid rgba(150,180,255,.45);border-radius:12px;padding:14px 16px;display:none;flex-direction:column;gap:4px;box-shadow:0 12px 40px rgba(0,0,0,.8)}
+  #subs.show{display:flex}
+  #subsName{font-size:12px;font-weight:900;color:#9fc4ff;letter-spacing:.06em;text-transform:uppercase}
+  #subsText{font-size:15px;line-height:1.4;color:#eef3ff;min-height:22px;font-weight:600}
+  #subsNext{margin-top:4px;font-size:11px;color:#7f93bd;text-align:right;font-weight:700}
+
+  #joy{position:absolute;left:22px;bottom:28px;width:124px;height:124px;border-radius:50%;background:rgba(18,26,44,.5);border:2px solid rgba(140,170,255,.4);pointer-events:auto}
+  #joyKnob{position:absolute;left:50%;top:50%;width:54px;height:54px;border-radius:50%;background:rgba(160,195,255,.85);transform:translate(-50%,-50%);box-shadow:0 0 18px rgba(120,160,255,.6)}
+
+  #btnJump{position:absolute;right:24px;bottom:30px;width:78px;height:78px;border-radius:50%;background:rgba(255,175,70,.22);border:2px solid rgba(255,180,80,.75);color:#ffd9a0;font-weight:900;font-size:13px;display:grid;place-items:center;pointer-events:auto}
+  #btnAct{position:absolute;right:116px;bottom:46px;width:66px;height:66px;border-radius:50%;background:rgba(120,255,180,.18);border:2px solid rgba(120,255,190,.8);color:#b9ffe0;font-weight:900;font-size:12px;display:none;place-items:center;pointer-events:auto}
+  #btnAct.show{display:grid}
+
+  #start{position:fixed;inset:0;z-index:50;background:radial-gradient(circle at 50% 40%,#111b2e,#04060b);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
+  #start h1{color:#eaf1ff;font-size:28px;font-weight:900;letter-spacing:-.03em}
+  #start p{color:#93a4c7;font-size:14px;max-width:420px;line-height:1.5;font-weight:600}
+  #startBtn{pointer-events:auto;background:#ff9a3c;border:none;color:#111;font-weight:900;font-size:17px;padding:14px 36px;border-radius:14px;cursor:pointer}
+  #startBtn:active{transform:scale(.97)}
+  #loading{position:fixed;inset:0;z-index:60;background:#04060b;display:grid;place-items:center;color:#9fc4ff;font-weight:800;font-size:15px}
+</style>
+</head>
+<body>
+<div id="loading">Загрузка комнаты...</div>
+<canvas id="c"></canvas>
+
+<div id="hud">
+  <div id="shards">Осколки: <b id="shardCount">0</b> / 3</div>
+  <div id="quest">Найди стражей сна</div>
+
+  <div id="subs">
+    <div id="subsName"></div>
+    <div id="subsText"></div>
+    <div id="subsNext">нажми, чтобы продолжить</div>
+  </div>
+
+  <div id="joy"><div id="joyKnob"></div></div>
+  <button id="btnJump">ПРЫЖОК</button>
+  <button id="btnAct">ДЕЙСТВИЕ</button>
+</div>
+
+<div id="start">
+  <h1>Забытый сон</h1>
+  <p>Комната не может уснуть — Лунный Кристалл разбит. Найди осколки у ночных стражей, помоги им и верни свет.</p>
+  <button id="startBtn">ВОЙТИ В КОМНАТУ</button>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+document.getElementById('loading').style.display = 'none';
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true, powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x05070d);
+scene.fog = new THREE.FogExp2(0x05070d, 0.015);
+
+const camera = new THREE.PerspectiveCamera(62, innerWidth/innerHeight, 0.1, 220);
+
+/* ================== СВЕТ ================== */
+scene.add(new THREE.HemisphereLight(0x2a3a66, 0x0a0c12, 0.5));
+
+const lampLight = new THREE.PointLight(0xffb45e, 1.6, 30, 1.8);
+lampLight.position.set(-9.5, 4.4, -5.5);
+lampLight.castShadow = true;
+lampLight.shadow.mapSize.set(1024,1024);
+scene.add(lampLight);
+
+const moon = new THREE.DirectionalLight(0x6f8fd8, 0.45);
+moon.position.set(12, 20, 10);
+scene.add(moon);
+
+const tvLight = new THREE.PointLight(0x7fd8ff, 1.0, 14, 2);
+tvLight.position.set(9.5, 1.8, -7.5);
+scene.add(tvLight);
+
+/* ================== МАТЕРИАЛЫ ================== */
+const mat = (c,r=0.85,m=0.05)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m});
+
+const MAT = {
+  floor: mat(0x2a221b, 0.92),
+  wall: mat(0x1a2236, 0.95),
+  wall2: mat(0x161d2c, 0.95),
+  bedSheet: mat(0x1c3354, 0.95),
+  blanket: mat(0x24324a, 1),
+  pillow: mat(0x9aa6bd, 1),
+  wood: mat(0x3a2a1e, 0.8),
+  dark: mat(0x12151d, 0.9),
+  white: mat(0xc9d2e2, 0.9),
+  lime: mat(0x8fff6a, 0.7),
+  orange: mat(0xff9a3c, 0.7),
+  poster1: mat(0xb8322c, 0.9),
+  poster2: mat(0x20283f, 0.9),
+  poster3: mat(0xd8d0bd, 0.9),
+  tv: new THREE.MeshStandardMaterial({color:0x0a1018, emissive:0x3f8fd8, emissiveIntensity:1.4, roughness:0.3}),
+  glow: new THREE.MeshBasicMaterial({color:0x9fc4ff}),
+  toy: mat(0xff4d4d, 0.5),
+  crate: mat(0x4a3a28, 0.95),
+  rug: mat(0x3a3140, 1),
+  glass: new THREE.MeshStandardMaterial({color:0x9fd8ff, transparent:true, opacity:0.25, roughness:0.1})
+};
+
+/* ================== КОМНАТА ================== */
+const ROOM_W = 26, ROOM_D = 22, ROOM_H = 9.5;
+const room = new THREE.Group();
+scene.add(room);
+
+function addBox(w,h,d,x,y,z,m,collide=true){
+  const msh = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), m);
+  msh.position.set(x,y,z);
+  msh.castShadow = true; msh.receiveShadow = true;
+  room.add(msh);
+  return msh;
+}
+
+// пол
+const floor = addBox(ROOM_W, 0.4, ROOM_D, 0, -0.2, 0, MAT.floor, false);
+floor.receiveShadow = true;
+
+// ковёр с узором
+const rugGeo = new THREE.BoxGeometry(11, 0.06, 9);
+const rug = new THREE.Mesh(rugGeo, MAT.rug);
+rug.position.set(-2, 0.03, 2);
+rug.receiveShadow = true;
+room.add(rug);
+
+// стены
+function wall(w,h,x,y,z,ry,m){
+  const msh = new THREE.Mesh(new THREE.BoxGeometry(w,h,0.4), m);
+  msh.position.set(x,y,z); msh.rotation.y = ry; msh.receiveShadow = true;
+  room.add(msh); return msh;
+}
+wall(ROOM_W, ROOM_H, 0, ROOM_H/2, -ROOM_D/2, 0, MAT.wall);
+wall(ROOM_W, ROOM_H, 0, ROOM_H/2, ROOM_D/2, 0, MAT.wall2);
+wall(ROOM_D, ROOM_H, -ROOM_W/2, ROOM_H/2, 0, Math.PI/2, MAT.wall2);
+wall(ROOM_D, ROOM_H, ROOM_W/2, ROOM_H/2, 0, Math.PI/2, MAT.wall);
+addBox(ROOM_W, 0.3, ROOM_D, 0, ROOM_H, 0, MAT.dark, false);
+
+/* ====== МЕБЕЛЬ ====== */
+// кровать
+const bedX = 4.5, bedZ = -3.0;
+addBox(10, 0.9, 7.5, bedX, 0.45, bedZ, MAT.wood);
+addBox(9.6, 0.55, 7.1, bedX, 1.05, bedZ, MAT.bedSheet);
+addBox(9.2, 0.25, 4.4, bedX+0.2, 1.42, bedZ+1.2, MAT.blanket);
+addBox(2.6, 0.45, 1.5, bedX-3.4, 1.52, bedZ-2.4, MAT.pillow);
+addBox(0.6, 2.4, 8.0, bedX-5.2, 1.2, bedZ, MAT.dark);
+// плюшевые на кровати
+addBox(1.1,1.1,1.1, bedX-1.5, 2.05, bedZ+1.8, mat(0x8a6a4a,1));
+addBox(0.9,0.9,0.9, bedX+0.4, 1.95, bedZ+2.3, mat(0x6f86a8,1));
+
+// скейт-трамплин
+const ramp = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.25, 5.0), MAT.lime);
+ramp.position.set(-1.4, 1.15, -1.2);
+ramp.rotation.x = -0.62;
+ramp.rotation.z = 0.1;
+ramp.castShadow = true;
+room.add(ramp);
+const board = new THREE.Mesh(new THREE.BoxGeometry(1.2,0.12,3.6), MAT.dark);
+board.position.copy(ramp.position); board.rotation.copy(ramp.rotation); board.position.y += 0.2;
+room.add(board);
+
+// стол с ПК
+addBox(4.2, 0.25, 2.4, 9.2, 2.5, -8.2, MAT.wood);
+addBox(0.3, 2.4, 2.0, 7.4, 1.2, -8.2, MAT.dark);
+addBox(0.3, 2.4, 2.0, 11.0, 1.2, -8.2, MAT.dark);
+// монитор
+const monitor = addBox(2.2, 1.3, 0.15, 9.4, 3.45, -8.6, MAT.tv, false);
+addBox(0.4, 0.5, 0.4, 9.4, 2.9, -8.4, MAT.dark, false);
+addBox(1.3, 0.08, 0.45, 9.4, 2.68, -7.9, MAT.white, false);
+const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.22,0.2,0.45,12), MAT.white);
+cup.position.set(10.6, 2.8, -7.8); room.add(cup);
+
+// шкаф
+addBox(3.2, 5.6, 2.2, -10.2, 2.8, -7.6, MAT.dark);
+addBox(3.0, 5.3, 0.1, -10.2, 2.8, -6.45, MAT.wood, false);
+
+// комод с телевизором
+addBox(4.4, 2.2, 1.8, 9.8, 1.1, -7.0, MAT.dark);
+addBox(1.9, 1.5, 1.4, 9.8, 2.95, -7.0, MAT.dark, false);
+addBox(1.55, 1.15, 0.08, 9.8, 2.95, -6.28, MAT.tv, false);
+
+// коробки
+addBox(1.8,1.8,1.8, -10.4, 0.9, 5.6, MAT.crate);
+addBox(1.4,1.4,1.4, -8.3, 0.7, 6.2, MAT.crate);
+addBox(2.2,1.2,1.6, 10.2, 0.6, 5.8, MAT.crate);
+
+// постеры
+function poster(w,h,x,y,z,ry,m){
+  const p = new THREE.Mesh(new THREE.BoxGeometry(w,h,0.06), m);
+  p.position.set(x,y,z); p.rotation.y = ry; room.add(p);
+}
+poster(3.4,4.6,-7.5,4.2,-ROOM_D/2+0.25,0,MAT.poster1);
+poster(2.4,3.2,-2.8,4.6,-ROOM_D/2+0.25,0,MAT.poster2);
+poster(2.8,2.0, 1.6,5.6,-ROOM_D/2+0.25,0,MAT.poster3);
+poster(2.6,3.6, 6.6,4.4,-ROOM_D/2+0.25,0,MAT.poster1);
+poster(3.0,4.2,-ROOM_W/2+0.25,4.2,-2.0,Math.PI/2,MAT.poster2);
+poster(2.4,3.4,-ROOM_W/2+0.25,4.4, 3.8,Math.PI/2,MAT.poster3);
+poster(2.2,3.0, ROOM_W/2-0.25,4.4, 2.0,-Math.PI/2,MAT.poster1);
+
+// гирлянда
+const garlandPts = [];
+for(let i=0;i<=18;i++){
+  const t = i/18;
+  garlandPts.push(new THREE.Vector3(-11 + t*12, 7.2 - Math.sin(t*Math.PI)*1.1, -ROOM_D/2+0.6));
+}
+const garlandCurve = new THREE.CatmullRomCurve3(garlandPts);
+const garlandGeo = new THREE.TubeGeometry(garlandCurve, 40, 0.025, 4, false);
+room.add(new THREE.Mesh(garlandGeo, new THREE.MeshBasicMaterial({color:0x22304a})));
+for(let i=1;i<18;i+=2){
+  const p = garlandCurve.getPoint(i/18);
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.09,8,8), new THREE.MeshBasicMaterial({color: i%4===0?0xffb45e:0x7fd8ff}));
+  bulb.position.copy(p); room.add(bulb);
+}
+
+// лампа
+const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.35,0.45,0.25,12), MAT.wood);
+lampBase.position.set(-9.5, 0.12, -5.5); room.add(lampBase);
+const lampPole = new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.06,2.6,8), MAT.dark);
+lampPole.position.set(-9.5, 1.4, -5.5); room.add(lampPole);
+const lampShade = new THREE.Mesh(new THREE.ConeGeometry(0.7,1.0,14,1,true), new THREE.MeshBasicMaterial({color:0xffc780, side:THREE.DoubleSide}));
+lampShade.position.set(-9.5, 3.1, -5.5); room.add(lampShade);
+
+// машинка
+const car = new THREE.Group();
+const carBody = new THREE.Mesh(new THREE.BoxGeometry(1.2,0.5,0.7), MAT.toy);
+carBody.position.y = 0.3; car.add(carBody);
+const carTop = new THREE.Mesh(new THREE.BoxGeometry(0.6,0.35,0.6), MAT.toy);
+carTop.position.set(-0.05,0.68,0); car.add(carTop);
+[-0.42,0.42].forEach(z=>{
+  [-0.35,0.35].forEach(x=>{
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.16,0.16,0.12,10), MAT.dark);
+    w.rotation.x = Math.PI/2; w.position.set(x,0.16,z); car.add(w);
+  });
+});
+const headlight = new THREE.Mesh(new THREE.BoxGeometry(0.08,0.16,0.3), MAT.glow);
+headlight.position.set(0.62,0.32,0); car.add(headlight);
+car.position.set(6.5, 0.02, 6.5); car.rotation.y = -0.6; room.add(car);
+
+/* ================== МИШКА ================== */
+const bear = new THREE.Group();
+const bearMat = mat(0x7c5638, 0.95);
+const bearMat2 = mat(0xc9a27a, 0.95);
+
+const body = new THREE.Mesh(new THREE.SphereGeometry(0.42,16,16), bearMat);
+body.position.y = 0.42; body.scale.set(1,1.05,0.95); body.castShadow = true; bear.add(body);
+const head = new THREE.Mesh(new THREE.SphereGeometry(0.34,16,16), bearMat);
+head.position.y = 0.95; head.castShadow = true; bear.add(head);
+[-0.24,0.24].forEach(x=>{
+  const ear = new THREE.Mesh(new THREE.SphereGeometry(0.13,12,12), bearMat);
+  ear.position.set(x,1.2,-0.02); bear.add(ear);
+});
+const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.17,12,12), bearMat2);
+muzzle.position.set(0,0.9,0.26); bear.add(muzzle);
+const nose = new THREE.Mesh(new THREE.SphereGeometry(0.06,8,8), mat(0x1a1a1a));
+nose.position.set(0,0.95,0.41); bear.add(nose);
+[-0.12,0.12].forEach(x=>{
+  const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045,8,8), mat(0x101010));
+  eye.position.set(x,1.0,0.31); bear.add(eye);
+});
+const legs = [];
+[-0.2,0.2].forEach(x=>{
+  const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.12,0.22,4,8), bearMat);
+  leg.position.set(x,0.2,0.05); leg.castShadow = true; bear.add(leg); legs.push(leg);
+});
+[-0.4,0.4].forEach(x=>{
+  const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.1,0.2,4,8), bearMat);
+  arm.position.set(x,0.6,0.05); arm.rotation.z = x>0?-0.5:0.5; bear.add(arm);
+});
+bear.position.set(-4, 0, 3);
+scene.add(bear);
+
+/* ================== NPC ================== */
+const npcs = [];
+function makeNPC(name, x, z, y, color, quest, reply){
+  const g = new THREE.Group();
+  const core = new THREE.Mesh(new THREE.SphereGeometry(0.35,16,16), mat(color,0.7));
+  core.position.y = 0.35; core.castShadow = true; g.add(core);
+  [-0.11,0.11].forEach(ex=>{
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.055,8,8), mat(0xffffff,0.4));
+    eye.position.set(ex,0.42,0.3); g.add(eye);
+    const pup = new THREE.Mesh(new THREE.SphereGeometry(0.025,8,8), mat(0x101010,0.4));
+    pup.position.set(ex,0.42,0.35); g.add(pup);
+  });
+  if(name==='Паук'){
+    for(let i=0;i<6;i++){
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.02,0.5,6), mat(0x1c1c22));
+      leg.position.set(-0.3+ (i%3)*0.3, 0.22, i<3?0.2:-0.2);
+      leg.rotation.z = i<3?0.9:-0.9; leg.rotation.x = i<3?0.5:-0.5;
+      g.add(leg);
+    }
+  }
+  if(name==='Фея'){
+    [-0.3,0.3].forEach(fx=>{
+      const wing = new THREE.Mesh(new THREE.CircleGeometry(0.32,12), new THREE.MeshBasicMaterial({color:0x9fd8ff, transparent:true, opacity:0.4, side:THREE.DoubleSide}));
+      wing.position.set(fx,0.55,-0.2); wing.rotation.y = fx>0?0.6:-0.6; g.add(wing);
+    });
+  }
+  g.position.set(x,y,z);
+  g.scale.set(0.001,0.001,0.001);
+  g.userData = {name, color, quest, reply, active:true, baseY:y, phase:Math.random()*6.28, originalScale:1};
+  scene.add(g);
+  npcs.push(g);
+  return g;
+}
+
+makeNPC('Паук', -10.2, 5.6, 1.82, 0x6a4a8f, 'Найди паутину на шкафу', 'Я храню осколок... но моя паутина порвалась.');
+makeNPC('Пуговица', 3.0, 5.2, 0.02, 0xc9d2e2, 'Принеси мне блестящую крышку', 'Я потеряла блеск!');
+makeNPC('Зубная Фея', 9.8, -6.0, 3.7, 0x7fd8ff, 'Зажги ночник', 'Комната слишком тёмная.');
+makeNPC('Жук', 6.5, 6.5, 0.55, 0xff9a3c, 'Покатай машинку', 'Скучно!');
+
+/* ================== ПРОГРЕСС ================== */
+const SAVE_KEY = 'dreamroom_save_v2';
+let saveData = JSON.parse(localStorage.getItem(SAVE_KEY)) || {shards:0, done:{}, pos:[-4,0,3]};
+const shardCountEl = document.getElementById('shardCount');
+shardCountEl.textContent = saveData.shards || 0;
+
+function save(){
+  saveData.pos = [bear.position.x, bear.position.y, bear.position.z];
+  localStorage.setItem(SAVE_KEY, JSON.stringify(saveData));
+}
+
+/* ================== УПРАВЛЕНИЕ ================== */
+let keys = {};
+addEventListener('keydown', e=>keys[e.code]=true);
+addEventListener('keyup', e=>keys[e.code]=false);
+
+const joy = document.getElementById('joy');
+const knob = document.getElementById('joyKnob');
+let joyVec = {x:0,y:0};
+let joyId = null;
+
+function joyStart(e){
+  joyId = e.pointerId; joy.setPointerCapture(e.pointerId); joyMove(e);
+}
+function joyMove(e){
+  if(e.pointerId !== joyId) return;
+  const r = joy.getBoundingClientRect();
+  const cx = r.left + r.width/2, cy = r.top + r.height/2;
+  let dx = e.clientX - cx, dy = e.clientY - cy;
+  const max = r.width/2 - 28;
+  const len = Math.hypot(dx,dy);
+  if(len > max){ dx = dx/len*max; dy = dy/len*max; }
+  knob.style.transform = `translate(${dx}px,${dy}px)`;
+  joyVec.x = dx/max; joyVec.y = dy/max;
+}
+function joyEnd(e){
+  if(e.pointerId !== joyId) return;
+  joyId = null; joyVec = {x:0,y:0};
+  knob.style.transform = `translate(-50%,-50%)`;
+}
+joy.addEventListener('pointerdown', joyStart);
+joy.addEventListener('pointermove', joyMove);
+joy.addEventListener('pointerup', joyEnd);
+joy.addEventListener('pointercancel', joyEnd);
+
+/* камера */
+let camYaw = 0.6, camPitch = 0.35;
+let camDist = 7.2;
+let camTarget = new THREE.Vector3();
+let camPointer = null, camLast = {x:0,y:0};
+canvas.addEventListener('pointerdown', e=>{
+  if(e.target !== canvas) return;
+  camPointer = e.pointerId;
+  camLast = {x:e.clientX, y:e.clientY};
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e=>{
+  if(e.pointerId !== camPointer) return;
+  const dx = e.clientX - camLast.x;
+  const dy = e.clientY - camLast.y;
+  camLast = {x:e.clientX, y:e.clientY};
+  camYaw -= dx * 0.005;
+  camPitch = Math.max(0.08, Math.min(1.1, camPitch + dy*0.004));
+});
+canvas.addEventListener('pointerup', e=>{ if(e.pointerId === camPointer) camPointer = null; });
+canvas.addEventListener('pointercancel', e=>{ if(e.pointerId === camPointer) camPointer = null; });
+
+/* ================== ФИЗИКА ================== */
+let velY = 0;
+let onGround = true;
+let jumpRequested = false;
+
+const btnJump = document.getElementById('btnJump');
+btnJump.addEventListener('pointerdown', e=>{ e.preventDefault(); jumpRequested = true; });
+
+const btnAct = document.getElementById('btnAct');
+let nearNPC = null;
+btnAct.addEventListener('pointerdown', e=>{ e.preventDefault(); if(nearNPC) interact(nearNPC); });
+
+/* ================== ДИАЛОГИ ================== */
+const subs = document.getElementById('subs');
+const subsName = document.getElementById('subsName');
+const subsText = document.getElementById('subsText');
+let dialogActive = false;
+let dialogLines = [];
+let dialogIndex = 0;
+let typeTimer = null;
+let typeFull = '';
+let typePos = 0;
+let dialogNPC = null;
+
+function startDialog(npc, lines){
+  dialogActive = true;
+  dialogLines = lines;
+  dialogIndex = 0;
+  dialogNPC = npc;
+  subs.classList.add('show');
+  showLine();
+}
+function showLine(){
+  clearInterval(typeTimer);
+  const line = dialogLines[dialogIndex];
+  subsName.textContent = line.name;
+  typeFull = line.text;
+  typePos = 0;
+  subsText.textContent = '';
+  typeTimer = setInterval(()=>{
+    typePos++;
+    subsText.textContent = typeFull.slice(0, typePos);
+    if(typePos >= typeFull.length) clearInterval(typeTimer);
+  }, 22);
+}
+subs.addEventListener('pointerdown', e=>{
+  e.stopPropagation();
+  if(!dialogActive) return;
+  if(typePos < typeFull.length){
+    clearInterval(typeTimer);
+    typePos = typeFull.length;
+    subsText.textContent = typeFull;
+    return;
+  }
+  dialogIndex++;
+  if(dialogIndex >= dialogLines.length){
+    dialogActive = false;
+    subs.classList.remove('show');
+    const npc = dialogNPC;
+    dialogNPC = null;
+    if(npc && npc.userData.onFinish) npc.userData.onFinish();
+  } else {
+    showLine();
+  }
+});
+
+/* ================== ВЗАИМОДЕЙСТВИЕ ================== */
+function interact(npc){
+  const u = npc.userData;
+  if(dialogActive) return;
+  const name = u.name;
+  if(name === 'Паук'){
+    if(!saveData.done['spider_help']){
+      startDialog(npc, [
+        {name:'Паук', text:'Я стражу сна под шкафом... но паутина порвалась.'},
+        {name:'Паук', text:'Найди блестящую паутину на шкафу, и я отдам осколок.'}
+      ]);
+      u.onFinish = ()=>{ saveData.done['spider_help'] = true; save(); updateQuest('Найди паутину на шкафу (высоко)'); };
+    } else if(!saveData.done['spider_shard']){
+      if(bear.position.distanceTo(new THREE.Vector3(-10.2, 2.6, -5.0)) < 3.5 || bear.position.y > 2.2){
+        startDialog(npc, [{name:'Паук', text:'Ты забрался! Держи осколок. Спасибо.'}]);
+        u.onFinish = ()=>{ saveData.done['spider_shard'] = true; addShard(); };
+      } else {
+        startDialog(npc, [{name:'Паук', text:'Паутина на шкафу. Заберись по коробкам.'}]);
+      }
+    } else startDialog(npc, [{name:'Паук', text:'Спи спокойно, мишутка.'}]);
+  } else if(name === 'Пуговица'){
+    if(!saveData.done['button_help']){
+      startDialog(npc, [{name:'Пуговица', text:'Я потеряла блеск! Найди крышку от бутылки.'}]);
+      u.onFinish = ()=>{ saveData.done['button_help'] = true; save(); updateQuest('Найди крышку от бутылки у стола'); };
+    } else if(!saveData.done['button_shard']){
+      if(bear.position.distanceTo(new THREE.Vector3(10.6, 2.8, -7.8)) < 2.5){
+        startDialog(npc, [{name:'Пуговица', text:'Она блестит! Спасибо! Вот твой осколок.'}]);
+        u.onFinish = ()=>{ saveData.done['button_shard'] = true; addShard(); };
+      } else startDialog(npc, [{name:'Пуговица', text:'Крышка на столе, рядом с клавиатурой.'}]);
+    } else startDialog(npc, [{name:'Пуговица', text:'Теперь я снова сияю.'}]);
+  } else if(name === 'Зубная Фея'){
+    if(!saveData.done['fairy_help']){
+      startDialog(npc, [{name:'Зубная Фея', text:'Комната не спит... зажги лампу, и я отдам осколок.'}]);
+      u.onFinish = ()=>{ saveData.done['fairy_help'] = true; save(); updateQuest('Подойди к лампе и включи её'); };
+    } else if(!saveData.done['fairy_shard']){
+      if(lampOn){
+        startDialog(npc, [{name:'Зубная Фея', text:'Светло! Держи осколок.'}]);
+        u.onFinish = ()=>{ saveData.done['fairy_shard'] = true; addShard(); };
+      } else startDialog(npc, [{name:'Зубная Фея', text:'Сначала включи лампу (подойди к ней).'}]);
+    } else startDialog(npc, [{name:'Зубная Фея', text:'Теперь комната улыбается.'}]);
+  } else if(name === 'Жук'){
+    if(!saveData.done['bug_help']){
+      startDialog(npc, [{name:'Жук', text:'Скучно! Прокати машинку, и дам осколок.'}]);
+      u.onFinish = ()=>{ saveData.done['bug_help'] = true; save(); updateQuest('Покатай игрушечную машинку'); };
+    } else if(!saveData.done['bug_shard']){
+      if(bear.position.distanceTo(new THREE.Vector3(6.5, 0.6, 6.5)) < 2.2){
+        startDialog(npc, [{name:'Жук', text:'Ух ты! Держи осколок.'}]);
+        u.onFinish = ()=>{ saveData.done['bug_shard'] = true; addShard(); };
+      } else startDialog(npc, [{name:'Жук', text:'Машинка вон там, у стены.'}]);
+    } else startDialog(npc, [{name:'Жук', text:'Ещё разок?'}]);
+  }
+}
+
+function addShard(){
+  saveData.shards = (saveData.shards || 0) + 1;
+  shardCountEl.textContent = saveData.shards;
+  save();
+  if(saveData.shards >= 3) updateQuest('Все осколки собраны! Комната засыпает...');
+}
+function updateQuest(text){ document.getElementById('quest').textContent = text; }
+
+let lampOn = false;
+function toggleLamp(){
+  lampOn = !lampOn;
+  lampLight.intensity = lampOn ? 2.4 : 0.4;
+  lampShade.material.color.set(lampOn ? 0xffe2a8 : 0x5a4a2a);
+}
+
+/* ================== ЦИКЛ ================== */
+let speed = 4.2;
+
+function update(dt, now){
+  let mx = joyVec.x + (keys.KeyD?1:0) - (keys.KeyA?1:0);
+  let mz = joyVec.y + (keys.KeyS?1:0) - (keys.KeyW?1:0);
+  const len = Math.hypot(mx,mz);
+  if(len > 1){ mx/=len; mz/=len; }
+
+  // ИСПРАВЛЕНО: правильные направления относительно камеры
+  const forward = new THREE.Vector3(-Math.sin(camYaw), 0, -Math.cos(camYaw));
+  const right = new THREE.Vector3(Math.cos(camYaw), 0, -Math.sin(camYaw));
+
+  const move = new THREE.Vector3()
+    .addScaledVector(right, mx)
+    .addScaledVector(forward, -mz);
+
+  if(dialogActive) move.set(0,0,0);
+
+  if(move.length() > 0.01){
+    bear.position.addScaledVector(move, speed * dt);
+    const targetRot = Math.atan2(move.x, move.z);
+    bear.rotation.y += (targetRot - bear.rotation.y) * Math.min(1, dt*12);
+    const walk = Math.sin(now*0.012)*0.2;
+    legs[0].rotation.x = walk;
+    legs[1].rotation.x = -walk;
+  } else {
+    legs[0].rotation.x *= 0.9;
+    legs[1].rotation.x *= 0.9;
+  }
+
+  bear.position.x = Math.max(-ROOM_W/2+1.2, Math.min(ROOM_W/2-1.2, bear.position.x));
+  bear.position.z = Math.max(-ROOM_D/2+1.2, Math.min(ROOM_D/2-1.2, bear.position.z));
+
+  if(jumpRequested && onGround){ velY = 7.5; onGround = false; }
+  jumpRequested = false;
+
+  velY -= 22 * dt;
+  bear.position.y += velY * dt;
+
+  let groundY = 0;
+  if(bear.position.x > bedX-5 && bear.position.x < bedX+5 &&
+     bear.position.z > bedZ-3.75 && bear.position.z < bedZ+3.75) groundY = 1.55;
+
+  const rampBox = {x1:-2.5,x2:-0.3,z1:-3.8,z2:1.4};
+  if(bear.position.x > rampBox.x1 && bear.position.x < rampBox.x2 &&
+     bear.position.z > rampBox.z1 && bear.position.z < rampBox.z2){
+    const tX = (bear.position.x - rampBox.x1)/(rampBox.x2 - rampBox.x1);
+    groundY = Math.max(groundY, tX * 1.6);
+  }
+  if(bear.position.x > -11.3 && bear.position.x < -9.5 &&
+     bear.position.z > 4.7 && bear.position.z < 6.5) groundY = Math.max(groundY, 1.8);
+  if(bear.position.x > -9.0 && bear.position.x < -7.6 &&
+     bear.position.z > 5.5 && bear.position.z < 6.9) groundY = Math.max(groundY, 1.4);
+
+  if(bear.position.y <= groundY){
+    bear.position.y = groundY;
+    velY = 0;
+    onGround = true;
+  }
+
+  npcs.forEach((n, i)=>{
+    const u = n.userData;
+    if(u.originalScale === 1 && n.scale.x < 1){
+      n.scale.x = Math.min(1, n.scale.x + dt*1.5);
+      n.scale.y = n.scale.z = n.scale.x;
+    }
+    const bob = Math.sin(now*0.003 + u.phase) * 0.06;
+    n.position.y = u.baseY + (u.name === 'Фея' ? bob*2 : Math.abs(bob));
+    if(dialogActive && dialogNPC === n) n.position.y += Math.sin(now*0.02)*0.04;
+    const dx = bear.position.x - n.position.x;
+    const dz = bear.position.z - n.position.z;
+    n.rotation.y = Math.atan2(dx, dz);
+  });
+
+  let closest = null, closestDist = 3.2;
+  npcs.forEach(n=>{
+    const d = n.position.distanceTo(bear.position);
+    if(d < closestDist){ closest = n; closestDist = d; }
+  });
+  nearNPC = closest;
+  btnAct.classList.toggle('show', !!nearNPC && !dialogActive);
+
+  if(!lampOn && bear.position.distanceTo(new THREE.Vector3(-9.5, 0.3, -5.5)) < 1.8){
+    toggleLamp();
+    if(saveData.done['fairy_help'] && !saveData.done['fairy_shard']){
+      updateQuest('Лампа включена! Возвращайся к Зубной Фее.');
+      saveData.done['lamp_on'] = true;
+      save();
+    }
+  }
+
+  if(nearNPC && nearNPC.userData.name === 'Жук' && saveData.done['bug_help'] && !saveData.done['bug_shard']){
+    const d = bear.position.distanceTo(new THREE.Vector3(6.5, 0.6, 6.5));
+    if(d < 2.5){
+      car.rotation.y += dt * 2.2;
+      car.position.x = 6.5 + Math.cos(now*0.002)*1.2;
+      car.position.z = 6.5 + Math.sin(now*0.002)*1.2;
+    }
+  }
+
+  const desiredTarget = new THREE.Vector3(bear.position.x, bear.position.y + 1.4, bear.position.z);
+  camTarget.lerp(desiredTarget, Math.min(1, dt*8));
+
+  const cx = camTarget.x - Math.sin(camYaw) * Math.cos(camPitch) * camDist;
+  const cy = camTarget.y + Math.sin(camPitch) * camDist;
+  const cz = camTarget.z - Math.cos(camYaw) * Math.cos(camPitch) * camDist;
+
+  camera.position.lerp(new THREE.Vector3(cx, cy, cz), Math.min(1, dt*10));
+  camera.lookAt(camTarget);
+
+  tvLight.intensity = 0.9 + Math.sin(now*0.012)*0.3;
+}
+
+let last = performance.now();
+function loop(now){
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  update(dt, now);
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+/* ================== СТАРТ / ЗВУК ================== */
+const startEl = document.getElementById('start');
+const startBtn = document.getElementById('startBtn');
+let audioCtx = null;
+
+function initAudio(){
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const gain = audioCtx.createGain();
+  gain.gain.value = 0.04;
+  gain.connect(audioCtx.destination);
+  [55, 82.4].forEach(freq=>{
+    const osc = audioCtx.createOscillator();
+    osc.type = 'sine'; osc.frequency.value = freq;
+    const g2 = audioCtx.createGain();
+    g2.gain.value = 0.5;
+    osc.connect(g2); g2.connect(gain);
+    osc.start();
+  });
+}
+
+startBtn.onclick = ()=>{
+  startEl.style.display = 'none';
+  initAudio();
+  if(saveData.pos) bear.position.fromArray(saveData.pos);
+  setInterval(save, 2000);
+};
+
+camera.position.set(-8, 5, 9);
+camera.lookAt(bear.position);
+
+addEventListener('resize', ()=>{
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+});
+</script>
+</body>
+</html>
